@@ -90,7 +90,7 @@ npm run dev         # http://localhost:4000
 3. Authorization callback URL: `{PUBLIC_URL}/oauth/github/callback`
 4. Copy the Client ID and generate a Client Secret
 
-GitHub allows one callback URL per app, so create separate apps for local and production.
+An app can have up to 10 redirect URIs. Use **Add redirect URI** to register both local and production callbacks.
 </details>
 
 <details>
