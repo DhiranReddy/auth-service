@@ -146,7 +146,7 @@ app.get('/docs', (c) => c.html(docsHtml));
 const REPO = 'https://github.com/DhiranReddy/auth-service';
 app.get('/', (c) => c.html(page('Auth Service', `<p>One sign-in for all of Dhiran Reddy's projects: email and password, GitHub, or Google.
 Each app sends you here to sign in, and gets back a short-lived token that proves who you are.</p>
-<p><a href="/privacy">Privacy policy</a> · <a href="${REPO}">Source code</a></p>`)));
+<p><a href="/docs">API docs</a> · <a href="/privacy">Privacy policy</a> · <a href="${REPO}">Source code</a></p>`)));
 
 app.get('/privacy', (c) => c.html(page('Privacy policy', `<p><b>What we store.</b> Your email address, name and profile picture (from GitHub or Google if you sign in with them),
 a scrypt hash of your password if you set one, which projects you use, and session records.</p>
