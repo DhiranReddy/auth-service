@@ -185,7 +185,8 @@ app.post('/signup', async (c) => {
   const user = (await one<User>('insert into users (email, password_hash, name) values ($1, $2, $3) on conflict (email) do nothing returning *',
     [email, await hashPassword(password), name])) ?? fail(409, 'email_taken', 'An account with this email already exists');
   await joinProject(user.id, project.id);
-  sendVerification(user, project).catch(console.error);
+  // Awaited: serverless hosts (Vercel) freeze the function once the response is sent, dropping unfinished sends.
+  await sendVerification(user, project).catch(console.error);
   return c.json(await issueTokens(user, project.id), 201);
 });
 
@@ -281,7 +282,8 @@ app.post('/password/forgot', async (c) => {
   const user = await one<User>('select * from users where email = $1', [email]);
   if (user) {
     const token = await createOneTime('reset_password', user.id, project.id, 3600);
-    sendEmail(email, `Reset your ${project.name} password`, resetEmailHtml(`${PUBLIC_URL}/password/reset?token=${token}`, project.name)).catch(console.error);
+    // Awaited for the same reason. The slower reply for real accounts reveals nothing /signup's email_taken doesn't.
+    await sendEmail(email, `Reset your ${project.name} password`, resetEmailHtml(`${PUBLIC_URL}/password/reset?token=${token}`, project.name)).catch(console.error);
   }
   return c.json({ ok: true, message: 'If that email has an account, a reset link is on its way.' }, 202);
 });
