@@ -2,9 +2,11 @@
 
 A self-hosted authentication service that many apps can share. One user database handles email/password, GitHub and Google sign-in, and issues JWTs scoped to each app.
 
-![Node](https://img.shields.io/badge/node-%3E%3D23.6-339933?logo=node.js&logoColor=white)
+[![test](https://github.com/DhiranReddy/auth-service/actions/workflows/test.yml/badge.svg)](https://github.com/DhiranReddy/auth-service/actions/workflows/test.yml)
+![Node](https://img.shields.io/badge/node-26-339933?logo=node.js&logoColor=white)
 ![Hono](https://img.shields.io/badge/Hono-5-E36002?logo=hono&logoColor=white)
 ![Postgres](https://img.shields.io/badge/Postgres-Neon-4169E1?logo=postgresql&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ## Features
 
@@ -198,11 +200,22 @@ Any language with a JWT library can verify the tokens (RS256 + JWKS).
 The app's default export is picked up by Vercel's zero-config Hono support, and it runs as a serverless function that doesn't sleep.
 
 1. Import the repo in Vercel (**Add New → Project**). No build settings are needed.
-2. In **Settings → Environment Variables**, paste your `.env`. Set `PUBLIC_URL` to the production URL, `TRUST_PROXY=1`, and `CRON_SECRET` to a random string.
+2. In **Settings → Environment Variables**, paste your production env (not the local `.env`: `PUBLIC_URL` must be the production URL, or OAuth sends users back to localhost). Also set `TRUST_PROXY=1` and `CRON_SECRET` to a random string. Vercel requires `PUBLIC_URL` to be a *Config* variable, not a *Secret*, because of its `PUBLIC_` prefix.
 3. Run `npm run migrate` against the production database whenever `schema.sql` changes.
 4. Add `{PUBLIC_URL}/oauth/github/callback` and `{PUBLIC_URL}/oauth/google/callback` to your GitHub app and Google client.
 
 `vercel.json` schedules a daily cleanup of expired tokens through Vercel Cron.
+
+### Email
+
+Verification and password-reset emails go through [Resend](https://resend.com) when `RESEND_API_KEY` is set (a send-only key is enough). `EMAIL_FROM` must be on a domain verified in Resend, e.g. `Auth Service <auth@your-domain>`. Without a key, emails are only logged.
+
+### Rotating the signing key
+
+1. `npm run keygen`, and replace `JWT_PRIVATE_KEY` in production with the new key. Redeploy.
+2. That's it. The key id (`kid`) is the key's thumbprint, so apps that verify with a remote JWKS (like `jose`'s `createRemoteJWKSet`) fetch the new key when they first see the new `kid`.
+
+Access tokens signed with the old key are rejected right away. They last at most 15 minutes, and refresh tokens are stored in the database, not signed, so apps simply refresh and carry on. GitHub or Google sign-ins in progress at that moment (up to 10 minutes) have to start again.
 
 ### Any Node host
 
@@ -220,6 +233,8 @@ createdb auth_test
 TEST_DATABASE_URL=postgres://localhost/auth_test npm test   # ⚠️ wipes this database
 ```
 
+GitHub Actions runs the same suite against a throwaway Postgres on every push and pull request (`.github/workflows/test.yml`).
+
 ## Project structure
 
 ```
@@ -235,3 +250,7 @@ scripts/       migrate, keygen
 schema.sql     database schema
 test/          end-to-end tests, and a check that the spec matches the routes
 ```
+
+## License
+
+[MIT](LICENSE)
