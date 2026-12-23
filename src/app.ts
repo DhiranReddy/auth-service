@@ -139,6 +139,20 @@ button{background:#111;color:#fff;border:0;cursor:pointer}</style></head><body><
 
 app.get('/health', (c) => c.json({ ok: true }));
 
+// Home and privacy pages: Google requires both before the OAuth app can be published.
+const REPO = 'https://github.com/DhiranReddy/auth-service';
+app.get('/', (c) => c.html(page('Auth Service', `<p>One sign-in for all of Dhiran Reddy's projects: email and password, GitHub, or Google.
+Each app sends you here to sign in, and gets back a short-lived token that proves who you are.</p>
+<p><a href="/privacy">Privacy policy</a> · <a href="${REPO}">Source code</a></p>`)));
+
+app.get('/privacy', (c) => c.html(page('Privacy policy', `<p><b>What we store.</b> Your email address, name and profile picture (from GitHub or Google if you sign in with them),
+a scrypt hash of your password if you set one, which projects you use, and session records.</p>
+<p><b>Why.</b> Only to sign you in to the projects you use. Nothing is sold, shared with third parties, or used for advertising.</p>
+<p><b>From Google and GitHub</b> we request only your basic profile and email address. We don't access any other data in those accounts.</p>
+<p><b>Where.</b> Data is stored in a Postgres database (Neon) and the service runs on Vercel.</p>
+<p><b>Deleting your data.</b> Open an issue at <a href="${REPO}/issues">${REPO}/issues</a> and we'll delete your account and everything linked to it.</p>
+<p><a href="/">Home</a></p>`)));
+
 // Vercel Cron sends `Authorization: Bearer $CRON_SECRET`.
 app.get('/cron/cleanup', async (c) => {
   if (!process.env.CRON_SECRET || c.req.header('authorization') !== `Bearer ${process.env.CRON_SECRET}`) return fail(401, 'unauthorized', 'Bad cron secret');
