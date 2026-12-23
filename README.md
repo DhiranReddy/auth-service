@@ -115,6 +115,8 @@ OAuth only sends users back to a URL in `redirect_urls`, and it must match exact
 
 ## API reference
 
+Interactive docs: **[auth.dhiranreddy.cyou/docs](https://auth.dhiranreddy.cyou/docs)** (Swagger UI; spec at `/openapi.json`). Use **Authorize** to paste an `access_token` or the admin key, then *Try it out*.
+
 Request bodies are JSON. Errors return `{ "error": "<code>", "message": "<text>" }`.
 
 ### Authentication
@@ -226,9 +228,10 @@ src/
   crypto.ts    password hashing, JWT signing, JWKS
   oauth.ts     GitHub and Google providers
   email.ts     email delivery and templates
+  openapi.ts   OpenAPI spec and the /docs page
   db.ts        Postgres pool
   serve.ts     Node server for non-Vercel hosts
 scripts/       migrate, keygen
 schema.sql     database schema
-test/          end-to-end tests
+test/          end-to-end tests, and a check that the spec matches the routes
 ```

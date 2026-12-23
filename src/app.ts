@@ -11,6 +11,7 @@ import {
 } from './crypto.ts';
 import { sendEmail, verifyEmailHtml, resetEmailHtml, esc } from './email.ts';
 import { authorizeUrl, fetchProfile, isConfigured, type Provider } from './oauth.ts';
+import { openapi, docsHtml } from './openapi.ts';
 
 const PUBLIC_URL = process.env.PUBLIC_URL ?? 'http://localhost:4000';
 
@@ -138,6 +139,8 @@ button{background:#111;color:#fff;border:0;cursor:pointer}</style></head><body><
 // ---------- public ----------
 
 app.get('/health', (c) => c.json({ ok: true }));
+app.get('/openapi.json', (c) => c.json(openapi));
+app.get('/docs', (c) => c.html(docsHtml));
 
 // Home and privacy pages: Google requires both before the OAuth app can be published.
 const REPO = 'https://github.com/DhiranReddy/auth-service';
