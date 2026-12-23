@@ -160,9 +160,15 @@ else {
       url.includes('access_token') ? { access_token: 'gho_x' } : url.endsWith('/user') ? { id: 42, login: 'victim', name: 'Victim' }
         : [{ email: 'victim@example.com', primary: true, verified: true }]), { status: 200 })) as typeof fetch;
     try {
+      // Two sign-ins started in different tabs: finishing the first must still work.
       const s2 = await app.request('/oauth/github?project_id=app-a&redirect_uri=http://a.test/cb');
+      const other = await app.request('/oauth/github?project_id=app-a&redirect_uri=http://a.test/cb');
       const st2 = new URL(s2.headers.get('location')!).searchParams.get('state')!;
-      const cb2 = await app.request(`/oauth/github/callback?code=abc&state=${st2}`, { headers: { Cookie: s2.headers.get('set-cookie')!.split(';')[0] } });
+      // Like a browser: a cookie set again under the same name replaces the earlier one.
+      const jar = [...new Map([s2, other].map((r) => r.headers.get('set-cookie')!.split(';')[0].split('=') as [string, string])).entries()]
+        .map(([k, v]) => `${k}=${v}`).join('; ');
+      const cb2 = await app.request(`/oauth/github/callback?code=abc&state=${st2}`, { headers: { Cookie: jar } });
+      assert.equal(cb2.status, 302, 'concurrent flow did not clobber the first one');
       const code2 = new URL(cb2.headers.get('location')!).searchParams.get('code')!;
       const ex2 = await call('POST', '/token/exchange', { code: code2, project_id: 'app-a' });
       assert.equal(ex2.status, 200);

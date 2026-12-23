@@ -301,6 +301,7 @@ const providerOf = (p: string) => {
   return p as Provider;
 };
 const secureCookie = PUBLIC_URL.startsWith('https://');
+const nonceCookie = (n: string) => `oauth_${n.slice(0, 16)}`;
 
 // Step 1: the project sends the browser here.
 app.get('/oauth/:provider', async (c) => {
@@ -310,19 +311,21 @@ app.get('/oauth/:provider', async (c) => {
   if (!project.redirect_urls.includes(redirectUri)) fail(400, 'invalid_redirect_uri', `redirect_uri is not registered for "${project.id}"`);
 
   // The nonce cookie ties the callback to this browser, which stops login CSRF.
-  const nonce = randomToken();
-  setCookie(c, 'oauth_nonce', nonce, { httpOnly: true, secure: secureCookie, sameSite: 'Lax', path: '/oauth', maxAge: 600 });
-  const state = await signState({ prov: provider, p: project.id, r: redirectUri, n: sha256(nonce) });
+  // One cookie per flow, so two sign-ins started in different tabs don't overwrite each other.
+  const nonce = randomToken(), n = sha256(nonce);
+  setCookie(c, nonceCookie(n), nonce, { httpOnly: true, secure: secureCookie, sameSite: 'Lax', path: '/oauth', maxAge: 600 });
+  const state = await signState({ prov: provider, p: project.id, r: redirectUri, n });
   return c.redirect(authorizeUrl(provider, state));
 });
 
 // Step 2: GitHub/Google send the browser back here; we send it on to the project with a one-time code.
 app.get('/oauth/:provider/callback', async (c) => {
   const provider = providerOf(c.req.param('provider'));
-  const state = await verifyState(c.req.query('state') ?? '').catch(() => null);
-  const nonce = getCookie(c, 'oauth_nonce');
-  deleteCookie(c, 'oauth_nonce', { path: '/oauth' });
+  const state = await verifyState(c.req.query('state') ?? '').catch((e) => { console.warn(`[oauth] bad state: ${e.code ?? e.message}`); return null; });
+  const nonce = state && getCookie(c, nonceCookie(state.n));
+  if (state) deleteCookie(c, nonceCookie(state.n), { path: '/oauth' });
   if (!state || state.prov !== provider || !nonce || sha256(nonce) !== state.n) {
+    if (state) console.warn(`[oauth] ${provider} callback rejected: ${state.prov !== provider ? 'provider mismatch' : !nonce ? 'nonce cookie missing' : 'nonce mismatch'}`);
     return c.html(page('Sign-in failed', '<p>This sign-in link expired or was opened in a different browser. Go back to the app and try again.</p>'), 400);
   }
 
