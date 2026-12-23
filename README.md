@@ -192,6 +192,17 @@ Any language with a JWT library can verify the tokens (RS256 + JWKS).
 
 Runs on any Node host (Render, Railway, Fly.io, a VPS).
 
+### Render (free tier)
+
+`render.yaml` is a Render Blueprint: **New → Blueprint → select this repo**. Then:
+
+1. In the service's **Environment** tab, use **Add from .env** to paste your secrets, and set `PUBLIC_URL` to the service URL (e.g. `https://auth-service.onrender.com`)
+2. Add `{PUBLIC_URL}/oauth/github/callback` and `{PUBLIC_URL}/oauth/google/callback` to your GitHub app and Google client
+
+Free instances spin down after 15 minutes without traffic. [`keepalive/worker.js`](keepalive/worker.js) is a Cloudflare Worker that pings `/health` every 10 minutes to keep it awake. Create a Worker with that code and add the cron trigger `*/10 * * * *`. One always-on service uses about 744 of the 750 free hours Render gives each workspace per month.
+
+### Other hosts
+
 1. Set the environment variables, with `PUBLIC_URL=https://your-domain` and `TRUST_PROXY=1`
 2. Release command: `npm run migrate`
 3. Start command: `npm start`
