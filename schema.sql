@@ -51,3 +51,9 @@ create table if not exists one_time_tokens (
   expires_at timestamptz not null,
   created_at timestamptz not null default now()
 );
+
+create table if not exists rate_limits (
+  key      text primary key,
+  hits     int not null,
+  reset_at timestamptz not null
+);

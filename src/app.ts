@@ -70,17 +70,25 @@ async function projectOf(id: unknown) {
   return (await one<Project>('select * from projects where id = $1', [id])) ?? fail(404, 'unknown_project', `No project "${id}"`);
 }
 
-// ponytail: in-memory, per-process. Move to Postgres/Redis if you run more than one instance.
-const hits = new Map<string, { n: number; reset: number }>();
-function rateLimit(c: Context, bucket: string, limit: number, windowSec: number) {
+// Counters live in Postgres so limits hold across serverless instances. One upsert per check.
+async function rateLimit(c: Context, bucket: string, limit: number, windowSec: number) {
   const ip = (process.env.TRUST_PROXY ? c.req.header('x-forwarded-for')?.split(',')[0].trim() : undefined)
     ?? (c.env as any)?.incoming?.socket?.remoteAddress ?? 'local';
-  const key = `${bucket}:${ip}`, now = Date.now();
-  const h = hits.get(key);
-  if (!h || h.reset < now) return void hits.set(key, { n: 1, reset: now + windowSec * 1000 });
-  if (++h.n > limit) fail(429, 'rate_limited', 'Too many requests, try again later');
+  const row = await one<{ hits: number }>(
+    `insert into rate_limits (key, hits, reset_at) values ($1, 1, now() + make_interval(secs => $2))
+     on conflict (key) do update set
+       hits = case when rate_limits.reset_at < now() then 1 else rate_limits.hits + 1 end,
+       reset_at = case when rate_limits.reset_at < now() then excluded.reset_at else rate_limits.reset_at end
+     returning hits`, [`${bucket}:${ip}`, windowSec]);
+  if (row!.hits > limit) fail(429, 'rate_limited', 'Too many requests, try again later');
 }
-setInterval(() => { const now = Date.now(); for (const [k, h] of hits) if (h.reset < now) hits.delete(k); }, 60_000).unref();
+
+// Deletes expired rows. Runs daily via Vercel Cron (vercel.json) or hourly from src/serve.ts.
+export const cleanup = () => Promise.all([
+  query('delete from one_time_tokens where expires_at < now()'),
+  query(`delete from refresh_tokens where expires_at < now() - interval '7 days' or revoked_at < now() - interval '7 days'`),
+  query('delete from rate_limits where reset_at < now()'),
+]);
 
 const publicUser = (u: User) => ({ id: u.id, email: u.email, email_verified: u.email_verified, name: u.name, avatar_url: u.avatar_url });
 
@@ -130,13 +138,20 @@ button{background:#111;color:#fff;border:0;cursor:pointer}</style></head><body><
 // ---------- public ----------
 
 app.get('/health', (c) => c.json({ ok: true }));
+
+// Vercel Cron sends `Authorization: Bearer $CRON_SECRET`.
+app.get('/cron/cleanup', async (c) => {
+  if (!process.env.CRON_SECRET || c.req.header('authorization') !== `Bearer ${process.env.CRON_SECRET}`) return fail(401, 'unauthorized', 'Bad cron secret');
+  await cleanup();
+  return c.json({ ok: true });
+});
 app.get('/.well-known/jwks.json', (c) => { c.header('Cache-Control', 'public, max-age=3600'); return c.json(jwks); });
 
 // ---------- email + password ----------
 
 // New email -> create account. Existing email + correct password -> add this project to the account.
 app.post('/signup', async (c) => {
-  rateLimit(c, 'signup', 10, 60);
+  await rateLimit(c, 'signup', 10, 60);
   const b = await body(c);
   const project = await projectOf(b.project_id);
   const email = emailOf(b), password = passwordOf(b), name = str(b, 'name', { max: 100, optional: true }) ?? null;
@@ -158,11 +173,11 @@ app.post('/signup', async (c) => {
 });
 
 app.post('/login', async (c) => {
-  rateLimit(c, 'login', 20, 60);
+  await rateLimit(c, 'login', 20, 60);
   const b = await body(c);
   const project = await projectOf(b.project_id);
   const email = emailOf(b), password = passwordOf(b);
-  rateLimit(c, `login:${email}`, 10, 15 * 60);
+  await rateLimit(c, `login:${email}`, 10, 15 * 60);
 
   const user = await one<User>('select * from users where email = $1', [email]);
   const ok = await verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
@@ -226,7 +241,7 @@ app.patch('/me', requireUser, async (c) => {
 app.post('/verify-email/send', requireUser, async (c) => {
   const user = c.get('user');
   if (user.email_verified) return c.json({ ok: true, already_verified: true });
-  rateLimit(c, `verify:${user.id}`, 3, 15 * 60);
+  await rateLimit(c, `verify:${user.id}`, 3, 15 * 60);
   await sendVerification(user, await projectOf(c.get('projectId')));
   return c.json({ ok: true });
 });
@@ -242,7 +257,7 @@ app.get('/verify-email', async (c) => {
 
 // Always 202 so this can't be used to find out which emails have accounts.
 app.post('/password/forgot', async (c) => {
-  rateLimit(c, 'forgot', 5, 15 * 60);
+  await rateLimit(c, 'forgot', 5, 15 * 60);
   const b = await body(c);
   const project = await projectOf(b.project_id);
   const email = emailOf(b);
@@ -266,7 +281,7 @@ app.get('/password/reset', async (c) => {
 });
 
 app.post('/password/reset', async (c) => {
-  rateLimit(c, 'reset', 10, 15 * 60);
+  await rateLimit(c, 'reset', 10, 15 * 60);
   const isForm = (c.req.header('content-type') ?? '').includes('form');
   const b = await body(c);
   const password = passwordOf(b);
@@ -450,3 +465,5 @@ admin.delete('/projects/:id/users/:userId', async (c) => {
 });
 
 app.route('/admin', admin);
+
+export default app; // Vercel's zero-config Hono entrypoint

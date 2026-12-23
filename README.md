@@ -77,7 +77,8 @@ npm run dev         # http://localhost:4000
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | no | Enables Google login |
 | `RESEND_API_KEY` | no | Sends emails through Resend. When unset, emails are logged to the console |
 | `EMAIL_FROM` | no | Sender address, e.g. `Auth <auth@yourdomain.com>` |
-| `TRUST_PROXY` | no | Set to `1` behind a load balancer so rate limits use `X-Forwarded-For` |
+| `TRUST_PROXY` | no | Set to `1` behind a load balancer or on Vercel so rate limits use `X-Forwarded-For` |
+| `CRON_SECRET` | no | Protects `/cron/cleanup`. Vercel Cron sends it automatically |
 | `PORT` | no | Defaults to `4000` |
 
 ### OAuth providers
@@ -190,25 +191,23 @@ Any language with a JWT library can verify the tokens (RS256 + JWKS).
 
 ## Deployment
 
-Runs on any Node host (Render, Railway, Fly.io, a VPS).
+### Vercel (recommended, free)
 
-### Render (free tier)
+The app's default export is picked up by Vercel's zero-config Hono support, and it runs as a serverless function that doesn't sleep.
 
-`render.yaml` is a Render Blueprint: **New → Blueprint → select this repo**. Then:
+1. Import the repo in Vercel (**Add New → Project**). No build settings are needed.
+2. In **Settings → Environment Variables**, paste your `.env`. Set `PUBLIC_URL` to the production URL, `TRUST_PROXY=1`, and `CRON_SECRET` to a random string.
+3. Run `npm run migrate` against the production database whenever `schema.sql` changes.
+4. Add `{PUBLIC_URL}/oauth/github/callback` and `{PUBLIC_URL}/oauth/google/callback` to your GitHub app and Google client.
 
-1. In the service's **Environment** tab, use **Add from .env** to paste your secrets, and set `PUBLIC_URL` to the service URL (e.g. `https://auth-service.onrender.com`)
-2. Add `{PUBLIC_URL}/oauth/github/callback` and `{PUBLIC_URL}/oauth/google/callback` to your GitHub app and Google client
+`vercel.json` schedules a daily cleanup of expired tokens through Vercel Cron.
 
-Free instances spin down after 15 minutes without traffic. [`keepalive/worker.js`](keepalive/worker.js) is a Cloudflare Worker that pings `/health` every 10 minutes to keep it awake. Create a Worker with that code and add the cron trigger `*/10 * * * *`. One always-on service uses about 744 of the 750 free hours Render gives each workspace per month.
-
-### Other hosts
+### Any Node host
 
 1. Set the environment variables, with `PUBLIC_URL=https://your-domain` and `TRUST_PROXY=1`
 2. Release command: `npm run migrate`
-3. Start command: `npm start`
+3. Start command: `npm start` (runs `src/serve.ts`, which also runs the cleanup hourly)
 4. Add the production callback URLs to your GitHub and Google OAuth apps
-
-Rate limits are stored in memory, so run a single instance or move them to a shared store.
 
 ## Testing
 
@@ -228,7 +227,7 @@ src/
   oauth.ts     GitHub and Google providers
   email.ts     email delivery and templates
   db.ts        Postgres pool
-  server.ts    HTTP server and cleanup job
+  serve.ts     Node server for non-Vercel hosts
 scripts/       migrate, keygen
 schema.sql     database schema
 test/          end-to-end tests

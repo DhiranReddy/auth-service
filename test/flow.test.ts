@@ -11,7 +11,7 @@ if (!DB) { test('skipped: set TEST_DATABASE_URL', () => {}); }
 else {
   Object.assign(process.env, {
     NODE_ENV: 'test', DATABASE_URL: DB, PUBLIC_URL: 'http://auth.test', ADMIN_API_KEY: 'admin-secret',
-    GITHUB_CLIENT_ID: 'gh-id', GITHUB_CLIENT_SECRET: 'gh-secret', RESEND_API_KEY: '',
+    GITHUB_CLIENT_ID: 'gh-id', CRON_SECRET: 'cron-secret', GITHUB_CLIENT_SECRET: 'gh-secret', RESEND_API_KEY: '',
     JWT_PRIVATE_KEY: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
   });
   const { app } = await import('../src/app.ts');
@@ -28,7 +28,7 @@ else {
   const ADMIN = { 'X-Admin-Key': 'admin-secret' };
 
   before(async () => {
-    await pool.query('drop table if exists one_time_tokens, refresh_tokens, user_projects, identities, users, projects cascade');
+    await pool.query('drop table if exists rate_limits, one_time_tokens, refresh_tokens, user_projects, identities, users, projects cascade');
     await pool.query(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
   });
   after(() => pool.end());
@@ -121,6 +121,19 @@ else {
     assert.equal((await call('POST', '/password/change', { current_password: 'wrong', new_password: 'another-pass' }, auth)).status, 401);
     assert.equal((await call('POST', '/password/change', { current_password: 'brand-new-pass', new_password: 'another-pass' }, auth)).status, 200);
     assert.equal((await call('POST', '/login', { email: 'dev@example.com', password: 'another-pass', project_id: 'app-a' })).status, 200);
+  });
+
+  test('rate limits are shared through Postgres and reset after the window', async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i++) statuses.push((await call('POST', '/password/forgot', { email: 'rl@example.com', project_id: 'app-a' })).status);
+    assert.ok(statuses.includes(429), `expected a 429, got ${statuses}`);
+    await pool.query(`update rate_limits set reset_at = now() - interval '1 second'`);
+    assert.equal((await call('POST', '/password/forgot', { email: 'rl@example.com', project_id: 'app-a' })).status, 202);
+  });
+
+  test('cron cleanup needs the secret', async () => {
+    assert.equal((await call('GET', '/cron/cleanup')).status, 401);
+    assert.equal((await call('GET', '/cron/cleanup', undefined, { Authorization: 'Bearer cron-secret' })).status, 200);
   });
 
   test('github oauth: redirect_uri allowlist, nonce cookie, code exchange, account takeover guard', async () => {
