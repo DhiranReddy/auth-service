@@ -1,5 +1,7 @@
 # auth-service
 
+[![auth-service: one sign-in shared by every app I build. A sample access token issued by auth.dhiranreddy.cyou, with email and password, GitHub and Google sign-in.](.github/social-preview.png)](https://auth.dhiranreddy.cyou)
+
 A self-hosted authentication service that many apps can share. One user database handles email/password, GitHub and Google sign-in, and issues JWTs scoped to each app.
 
 [![test](https://github.com/DhiranReddy/auth-service/actions/workflows/test.yml/badge.svg)](https://github.com/DhiranReddy/auth-service/actions/workflows/test.yml)
